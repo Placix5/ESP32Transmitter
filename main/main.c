@@ -87,14 +87,17 @@ typedef struct __attribute__((packed)) MensajeRadio {
   uint8_t  modo_conduccion;
   uint8_t  pwm_motor;
   uint8_t  angulo_servo;
+  uint8_t  angulo_centro;   // trim actual: a dónde lleva las ruedas el failsafe del coche
   uint32_t t_ms;            // marca de tiempo del emisor (para medir la latencia)
 } MensajeRadio;
+_Static_assert(sizeof(MensajeRadio) == 8, "MensajeRadio debe medir lo mismo en el receptor");
 
 // VUELTA (coche -> emisora). Telemetría a baja frecuencia. Idéntica en el receptor.
 typedef struct __attribute__((packed)) Telemetria {
   uint32_t t_ms_eco;        // eco del t_ms del último control recibido -> RTT
   int8_t   rssi_coche;      // RSSI (dBm) que ve el COCHE de los paquetes de control
 } Telemetria;
+_Static_assert(sizeof(Telemetria) == 5, "Telemetria debe medir lo mismo en el receptor");
 
 // --- VARIABLES GLOBALES ---
 ModoConduccion modoSeleccionado = Eco;
@@ -102,9 +105,13 @@ ModoConduccion modoSeleccionado = Eco;
 // Estado que se transmite al coche. Lo ESCRIBE el callback USB (core 0) y lo LEE la
 // tarea control_tx_task (core 1), así que se protege con un portMUX. Arranca en NEUTRO
 // para que, mientras no haya mando, el coche reciba "parado y recto".
-MensajeRadio estadoTx = { Eco, ESC_NEUTRO, ANGULO_CENTRO, 0 };
+MensajeRadio estadoTx = { Eco, ESC_NEUTRO, ANGULO_CENTRO, ANGULO_CENTRO, 0 };
 portMUX_TYPE txMux = portMUX_INITIALIZER_UNLOCKED;
-bool mandoConectado = false;
+volatile bool mandoConectado = false;
+uint8_t gatilloGas = 0, gatilloFreno = 0;   // últimos gatillos leídos (solo tarea USB)
+
+// Hay un envío ESP-NOW sin terminar: no se encola otro detrás (serían órdenes viejas).
+volatile bool envioEnCurso = false;
 
 // Telemetría recibida del coche (la escribe el callback en la tarea WiFi, la lee la
 // pantalla). Tipos de 32/8 bits alineados => lectura atómica, con volatile basta.
@@ -155,7 +162,7 @@ int reenviosOff = 0;                          // reintentos pendientes del "apag
 uint16_t botonesPrev = 0;    // wButtons anterior, para detectar flancos de pulsación
 
 // Mensaje temporal en la pantalla de config (lo pone la tarea USB, lo lee oled_task).
-// 0 = ninguno, 1 = "GUARDADO", 2 = "POR DEFECTO".
+// 0 = ninguno, 1 = "GUARDADO", 2 = "POR DEFECTO", 3 = "DESHECHO", 4 = "ERROR AL GUARDAR".
 volatile int      mensajeConfig  = 0;
 volatile uint32_t tMensajeConfig = 0;
 #define MENSAJE_CONFIG_MS 1500
@@ -221,6 +228,7 @@ static void rumble_off(void) {
 
 // Único punto que habla con el USB para el rumble. Llamar SOLO desde tusb_host_task.
 static void servicio_rumble(void) {
+    if (!mandoConectado) return;                    // sin mando la dirección USB no es válida
     if (millis() - tUltimoRumble < 40) return;      // no saturamos el endpoint
     bool cambio   = (rumbleObjL != rumbleEnvL) || (rumbleObjR != rumbleEnvR);
     bool insistir = (rumbleObjL == 0 && rumbleObjR == 0 && reenviosOff > 0);
@@ -243,14 +251,39 @@ static void sanea_trim(void) {
     if (anguloMax < anguloCentro) anguloMax = anguloCentro;
 }
 
+// Motor parado y ruedas rectas (centro = trim). El gas solo vuelve con un reporte nuevo.
+static void poner_neutro(void) {
+    portENTER_CRITICAL(&txMux);
+    estadoTx.modo_conduccion = (uint8_t)modoSeleccionado;
+    estadoTx.pwm_motor       = ESC_NEUTRO;
+    estadoTx.angulo_servo    = (uint8_t)anguloCentro;
+    portEXIT_CRITICAL(&txMux);
+}
+
+// Gatillos (0-255) -> valor del ESC en el modo actual. El gas manda sobre el freno.
+static uint8_t potencia_motor(uint8_t gas, uint8_t freno) {
+    static const uint8_t maxGas[]   = { [Eco] = GAS_ECO,   [Normal] = GAS_NORMAL,   [Sport] = GAS_SPORT };
+    static const uint8_t maxFreno[] = { [Eco] = FRENO_ECO, [Normal] = FRENO_NORMAL, [Sport] = FRENO_SPORT };
+    if (gas > 0)   return map_value(gas,   0, 255, ESC_NEUTRO, maxGas[modoSeleccionado]);
+    if (freno > 0) return map_value(freno, 0, 255, ESC_NEUTRO, maxFreno[modoSeleccionado]);
+    return ESC_NEUTRO;
+}
+
 // Carga el trim de NVS (si existe); si no, se quedan los valores por defecto (#define).
 static void cargar_trim(void) {
     nvs_handle_t h;
     if (nvs_open("trim", NVS_READONLY, &h) == ESP_OK) {
+        uint32_t todos;
         int16_t v;
-        if (nvs_get_i16(h, "centro", &v) == ESP_OK) anguloCentro = v;
-        if (nvs_get_i16(h, "min", &v)    == ESP_OK) anguloMin    = v;
-        if (nvs_get_i16(h, "max", &v)    == ESP_OK) anguloMax    = v;
+        if (nvs_get_u32(h, "angulos", &todos) == ESP_OK) {
+            anguloCentro = todos & 0xFF;
+            anguloMin    = (todos >> 8) & 0xFF;
+            anguloMax    = (todos >> 16) & 0xFF;
+        } else {   // trim guardado con versiones anteriores (una clave por ángulo)
+            if (nvs_get_i16(h, "centro", &v) == ESP_OK) anguloCentro = v;
+            if (nvs_get_i16(h, "min", &v)    == ESP_OK) anguloMin    = v;
+            if (nvs_get_i16(h, "max", &v)    == ESP_OK) anguloMax    = v;
+        }
         nvs_close(h);
         sanea_trim();
     }
@@ -260,20 +293,21 @@ static void cargar_trim(void) {
     savedMax    = anguloMax;
 }
 
-// Guarda el trim actual en NVS.
-static void guardar_trim(void) {
+// Guarda el trim actual en NVS. Los tres ángulos (0-180) van en UNA clave: o se guardan
+// todos o ninguno, aunque falle la escritura o se corte la alimentación a medias.
+static bool guardar_trim(void) {
     nvs_handle_t h;
-    if (nvs_open("trim", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i16(h, "centro", (int16_t)anguloCentro);
-        nvs_set_i16(h, "min",    (int16_t)anguloMin);
-        nvs_set_i16(h, "max",    (int16_t)anguloMax);
-        nvs_commit(h);
-        nvs_close(h);
-    }
+    if (nvs_open("trim", NVS_READWRITE, &h) != ESP_OK) return false;
+    uint32_t todos = (uint32_t)anguloCentro | (uint32_t)anguloMin << 8 | (uint32_t)anguloMax << 16;
+    bool ok = nvs_set_u32(h, "angulos", todos) == ESP_OK && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    if (!ok) return false;
+
     // Lo guardado pasa a ser el nuevo punto al que vuelve "deshacer"
     savedCentro = anguloCentro;
     savedMin    = anguloMin;
     savedMax    = anguloMax;
+    return true;
 }
 
 // --- LÓGICA DEL MANDO ---
@@ -301,6 +335,13 @@ void cambiarModo(uint8_t dev_addr, uint8_t instance) {
   
   // Refrescamos el LED para aplicar el nuevo color
   led_strip_refresh(led_strip);
+
+  // La potencia cambia YA, sin esperar al siguiente reporte (con el gatillo quieto no llega).
+  // Si estamos en neutro seguimos en neutro: no revivimos un gas cortado por seguridad.
+  portENTER_CRITICAL(&txMux);
+  estadoTx.modo_conduccion = (uint8_t)modoSeleccionado;
+  if (estadoTx.pwm_motor != ESC_NEUTRO) estadoTx.pwm_motor = potencia_motor(gatilloGas, gatilloFreno);
+  portEXIT_CRITICAL(&txMux);
   // (El temporizado y el envío de la vibración los gestiona vibrar_lr + servicio_rumble.)
 }
 
@@ -310,9 +351,9 @@ void tuh_xinput_mount_cb(uint8_t dev_addr, uint8_t instance, const xinputh_inter
     led_strip_set_pixel(led_strip, 0, 0, 255, 0);
     led_strip_refresh(led_strip);
 
-    mandoConectado = true;
     mando_dev_addr = dev_addr;      // por si hay que apagar el rumble antes del primer reporte
     mando_instance = instance;
+    mandoConectado = true;
     pedirRumbleOff = true;          // apaga cualquier vibración que quedara colgada de antes
 
     tuh_xinput_receive_report(dev_addr, instance);
@@ -325,23 +366,35 @@ void tuh_xinput_umount_cb(uint8_t dev_addr, uint8_t instance) {
 
     // Reseteamos estados para no arrastrar una pulsación/vibración de un mando que ya no está
     comboLBRBPulsado = false;
-    vibracionActiva = false;
+    dpadDownHeld = false;
+    rumble_off();
     mandoConectado = false;
     botonesPrev = 0;
 
     // FAILSAFE (lado emisor): si el mando se va, forzamos NEUTRO inmediato para que el
     // coche pare al instante, sin esperar al timeout del receptor. La tarea TX seguirá
     // enviando este estado neutro a 50 Hz.
-    portENTER_CRITICAL(&txMux);
-    estadoTx.modo_conduccion = (uint8_t)modoSeleccionado;
-    estadoTx.pwm_motor       = ESC_NEUTRO;
-    estadoTx.angulo_servo    = (uint8_t)anguloCentro;   // centro ajustado (trim), no el #define
-    portEXIT_CRITICAL(&txMux);
+    poner_neutro();
 }
 
 void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, xinputh_interface_t const *xinput_itf, uint16_t len) {
     xinput_gamepad_t const *pad = &xinput_itf->pad;
-    
+
+    // El driver también avisa cuando la lectura FALLA, con los datos antiguos en 'pad'.
+    // No los usamos: neutro, y volvemos a pedir la lectura.
+    if (xinput_itf->last_xfer_result != XFER_RESULT_SUCCESS) {
+        poner_neutro();
+        tuh_xinput_receive_report(dev_addr, instance);
+        return;
+    }
+    // Solo valen los reportes de entradas completos. El botón Guía de los Xbox One/Series
+    // llega en otro paquete, sin gatillos: 'pad' conserva los viejos y reviviría un gas cortado.
+    if (xinput_itf->last_xferred_bytes < 18 ||
+        (xinput_itf->type == XBOXONE && xinput_itf->epin_buf[0] != 0x20 /* GIP_CMD_INPUT */)) {
+        tuh_xinput_receive_report(dev_addr, instance);
+        return;
+    }
+
     // 1. DIRECCIÓN
     // Mapeamos cada mitad del stick por separado alrededor de ANGULO_CENTRO, para poder
     // ajustar de forma INDEPENDIENTE cuánto gira a cada lado (las cogidas hacen que gire
@@ -425,24 +478,9 @@ void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, xinputh_i
     }
 
     // 3. GATILLOS (en modo config se quedan a NEUTRO: el coche no arranca mientras ajustas)
-    int valorMotor = ESC_NEUTRO;
-    if (!modoConfig) {
-        int gas = pad->bRightTrigger;
-        int freno = pad->bLeftTrigger;
-        if (gas > 0) {
-            switch(modoSeleccionado) {
-                case Eco:    valorMotor = map_value(gas, 0, 255, ESC_NEUTRO, GAS_ECO); break;
-                case Normal: valorMotor = map_value(gas, 0, 255, ESC_NEUTRO, GAS_NORMAL); break;
-                case Sport:  valorMotor = map_value(gas, 0, 255, ESC_NEUTRO, GAS_SPORT); break;
-            }
-        } else if (freno > 0) {
-            switch(modoSeleccionado) {
-                case Eco:    valorMotor = map_value(freno, 0, 255, ESC_NEUTRO, FRENO_ECO); break;
-                case Normal: valorMotor = map_value(freno, 0, 255, ESC_NEUTRO, FRENO_NORMAL); break;
-                case Sport:  valorMotor = map_value(freno, 0, 255, ESC_NEUTRO, FRENO_SPORT); break;
-            }
-        }
-    }
+    gatilloGas   = pad->bRightTrigger;
+    gatilloFreno = pad->bLeftTrigger;
+    uint8_t valorMotor = modoConfig ? ESC_NEUTRO : potencia_motor(gatilloGas, gatilloFreno);
       
     // (El apagado de la vibración también se gestiona en tusb_host_task, por el mismo
     //  motivo: no depender de que sigan llegando reportes del mando.)
@@ -453,22 +491,25 @@ void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, xinputh_i
     // pérdida de señal aunque el mando deje de reportar al mantener los sticks quietos.
     portENTER_CRITICAL(&txMux);
     estadoTx.angulo_servo    = (uint8_t)angulo;
-    estadoTx.pwm_motor       = (uint8_t)valorMotor;
+    estadoTx.pwm_motor       = valorMotor;
     estadoTx.modo_conduccion = (uint8_t)modoSeleccionado;
     portEXIT_CRITICAL(&txMux);
 
-    // Pedimos el siguiente paquete de datos al mando
-    tuh_xinput_receive_report(dev_addr, instance);
+    // Pedimos el siguiente paquete de datos al mando. Si no se puede, no nos enteraríamos de
+    // que sueltas el gas: neutro.
+    if (!tuh_xinput_receive_report(dev_addr, instance)) poner_neutro();
 }
 
 
 // --- TAREA DEL KERNEL USB ---
 void tusb_host_task(void *arg) {
     while (1) {
-        tuh_task();
+        // Con límite de espera: tuh_task() a secas se queda dormida hasta el siguiente evento
+        // USB, y con el mando quieto no lo hay (los temporizadores de abajo se pararían).
+        tuh_task_ext(10, false);
 
         // CAMBIO DE MODO: mantener LB + RB durante TIEMPO_PARA_CAMBIAR.
-        // Se evalúa aquí (cadencia fija ~cada tick) y NO en el callback del reporte,
+        // Se evalúa aquí (al menos cada ~20 ms) y NO en el callback del reporte,
         // porque el mando deja de enviar reportes si mantienes los botones quietos.
         if (comboLBRBPulsado && !modoCambiado &&
             (millis() - tiempoInicioPulsacion) >= TIEMPO_PARA_CAMBIAR) {
@@ -509,9 +550,12 @@ void tusb_host_task(void *arg) {
         // GUARDAR TRIM en NVS cuando se pidió con Start (la escritura de flash va aquí).
         if (pedirGuardar) {
             pedirGuardar = false;
-            guardar_trim();
-            vibrar(255, 400);                      // pulso inconfundible: se ha guardado
-            mensajeConfig = 1;                     // + aviso en pantalla
+            if (guardar_trim()) {
+                vibrar(255, 400);                  // pulso inconfundible: se ha guardado
+                mensajeConfig = 1;                 // + aviso en pantalla
+            } else {
+                mensajeConfig = 4;                 // sin vibrar: no se ha guardado
+            }
             tMensajeConfig = millis();
         }
 
@@ -561,13 +605,18 @@ void tusb_host_task(void *arg) {
 // --- RECEPCIÓN DE TELEMETRÍA DEL COCHE (contexto tarea WiFi) ---
 // Llega ~5 veces/s. Calculamos la latencia (ahora - eco del t_ms) y guardamos el RSSI.
 void on_telemetria(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
-    if (len == (int)sizeof(Telemetria)) {
+    if (len == (int)sizeof(Telemetria) && memcmp(info->src_addr, client_mac, 6) == 0) {   // solo nuestro coche
         Telemetria t;
         memcpy(&t, data, sizeof(t));
         rtt_ms = millis() - t.t_ms_eco;
         rssi_coche = t.rssi_coche;
         ultimaTelemetria = millis();
     }
+}
+
+// El envío ha terminado, entregado o no (contexto tarea WiFi).
+void on_enviado(const esp_now_send_info_t *info, esp_now_send_status_t status) {
+    envioEnCurso = false;
 }
 
 // --- TAREA DE TRANSMISIÓN DE CONTROL (50 Hz) ---
@@ -578,14 +627,22 @@ void on_telemetria(const esp_now_recv_info_t *info, const uint8_t *data, int len
 void control_tx_task(void *arg) {
     const TickType_t periodo = pdMS_TO_TICKS(20);   // 20 ms = 50 Hz
     TickType_t ultimaHora = xTaskGetTickCount();
+    uint32_t tEnvio = 0;
     while (1) {
-        MensajeRadio copia;
-        portENTER_CRITICAL(&txMux);
-        copia = estadoTx;                 // instantánea atómica del estado
-        portEXIT_CRITICAL(&txMux);
+        // Con el canal saturado un envío puede tardar más de 20 ms. No encolamos otro detrás:
+        // nos saltamos el turno y el siguiente sale con el estado más reciente. Si en 1 s no
+        // llega el aviso de fin (el coche ya está en failsafe), se da por perdido y seguimos.
+        if (!envioEnCurso || millis() - tEnvio > 1000) {
+            MensajeRadio copia;
+            portENTER_CRITICAL(&txMux);
+            copia = estadoTx;             // instantánea atómica del estado
+            portEXIT_CRITICAL(&txMux);
 
-        copia.t_ms = millis();            // sello de tiempo en el momento real de envío
-        esp_now_send(client_mac, (uint8_t *)&copia, sizeof(copia));
+            copia.angulo_centro = (uint8_t)anguloCentro;
+            copia.t_ms = tEnvio = millis();   // sello de tiempo en el momento real de envío
+            envioEnCurso = true;
+            if (esp_now_send(client_mac, (uint8_t *)&copia, sizeof(copia)) != ESP_OK) envioEnCurso = false;
+        }
 
         vTaskDelayUntil(&ultimaHora, periodo);
     }
@@ -638,7 +695,8 @@ void oled_task(void *arg) {
             // Abajo: confirmación temporal si acabas de tocar A/B/X; si no, la ayuda de botones.
             if (mensajeConfig != 0 && (millis() - tMensajeConfig) < MENSAJE_CONFIG_MS) {
                 const char *msg = (mensajeConfig == 1) ? "GUARDADO"
-                                : (mensajeConfig == 2) ? "POR DEFECTO" : "DESHECHO";
+                                : (mensajeConfig == 2) ? "POR DEFECTO"
+                                : (mensajeConfig == 3) ? "DESHECHO" : "ERROR AL GUARDAR";
                 // Recuadro relleno + texto en negativo: se ve de un golpe de vista.
                 int ancho = (int)strlen(msg) * 6 - 1;
                 ssd1306_fill_rect(0, 45, SSD1306_WIDTH, 11, true);
@@ -733,6 +791,7 @@ void app_main(void) {
 
     // Cargar el trim de dirección guardado (si lo hay; si no, quedan los valores por defecto).
     cargar_trim();
+    poner_neutro();   // el estado inicial, con el centro recién cargado
 
     // 3. Inicializar WiFi y ESP-NOW
     esp_netif_init();
@@ -760,6 +819,7 @@ void app_main(void) {
 
     // Recepción de la telemetría de vuelta del coche.
     esp_now_register_recv_cb(on_telemetria);
+    esp_now_register_send_cb(on_enviado);
 
     // 4. Inicializar USB Host
     usb_phy_config_t phy_config = { 

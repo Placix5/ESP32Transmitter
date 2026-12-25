@@ -24,7 +24,8 @@ Para que se note el progreso, dejo aquí lo que ya está hecho:
 
 - **No hay cifrado.** El enlace ya es *unicast* (dirigido a la MAC del coche), pero
   va sin cifrar: cualquiera en el mismo canal y con Long Range podría escuchar o
-  suplantar. Lo suyo sería activar el cifrado de ESP-NOW. Ver
+  suplantar. (El coche se queda con la primera emisora que oye al encenderse, lo que
+  evita confusiones pero no a quien falsifique la MAC.) Lo suyo sería activar el cifrado de ESP-NOW. Ver
   [Comunicación ESP-NOW](04-COMUNICACION-ESP-NOW.md).
 - **El canal Wi-Fi no está fijado a mano.** Es la causa más típica de que dos
   placas no se hablen; conviene fijarlo explícitamente en ambos lados.

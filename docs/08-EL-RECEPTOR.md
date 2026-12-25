@@ -9,9 +9,10 @@ sencillo** que la emisora. Su vida entera cabe en cinco pasos:
 
 1. **Escuchar por ESP-NOW.** Al arrancar, el C3 se pone a la espera de paquetes.
    No inicia ninguna conexión; solo escucha.
-2. **Desempaquetar los 7 bytes.** Cuando llega un paquete, saca de él los tres
-   números que le sirven (modo, valor del motor y ángulo del servo) y se guarda el
-   cuarto campo, la **marca de tiempo** de la emisora, para devolverla luego. Como
+2. **Desempaquetar los 8 bytes.** Cuando llega un paquete, saca de él los tres
+   números que le sirven (modo, valor del motor y ángulo del servo) y se guarda la
+   **marca de tiempo** de la emisora, para devolverla luego, y el **centro de la
+   dirección**, para enderezar las ruedas si pierde la señal. Como
    la estructura está `packed` a los dos lados, los bytes encajan exactos.
 3. **Generar dos señales PWM.** Con esos números, produce el pulso de 50 Hz que ya
    conoces (ver [PWM](06-PWM.md)): uno para el servo (ángulo de dirección) y otro
@@ -46,7 +47,7 @@ sencillo** que la emisora. Su vida entera cabe en cinco pasos:
 > pero significa que `MensajeRadio` y `Telemetria` tienen que ser **idénticas** en
 > los dos repositorios, campo por campo.
 >
-> Cuando el paquete de control pasó de 3 a 7 bytes (al añadirle la marca de tiempo),
+> Cuando el paquete de control pasó de 7 a 8 bytes (al añadirle el centro de la dirección),
 > flashear solo una de las dos placas dejaba el coche completamente inmóvil, sin un
 > solo mensaje de error. Si tocas una estructura, **flashea los dos extremos**.
 

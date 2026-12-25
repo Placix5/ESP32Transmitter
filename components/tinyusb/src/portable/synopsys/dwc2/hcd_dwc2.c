@@ -729,7 +729,27 @@ bool hcd_edpt_xfer(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr, uint8_t * 
     edpt->hcchar_bm.ep_dir = ep_dir;
   }
 
-  return edpt_xfer_kickoff(dwc2, ep_id);
+  // CORRECCIÓN 2 (tomada de TinyUSB posterior a la 0.20.1): esto corre en la tarea USB, y la
+  // interrupción reserva los mismos canales y modifica los mismos registros (GINTMSK, HAINTMSK).
+  // Si entra a medias se pierde la consulta periódica al mando, que ya no vuelve a reportar.
+  const uint32_t gahbcfg = dwc2->gahbcfg;
+  dwc2->gahbcfg = gahbcfg & ~GAHBCFG_GINT;
+
+  bool ret = true;
+  if (!dma_host_enabled(dwc2) && ep_dir == TUSB_DIR_OUT && channel_is_periodic(edpt->hcchar)) {
+    // Un OUT periódico (vibración) empezado al final de la trama no llega a tiempo de salir en
+    // la que le toca: que lo arranque la interrupción del siguiente SOF (1 ms como mucho).
+    edpt->uframe_countdown = 1;
+    if (0 == (dwc2->gintmsk & GINTMSK_SOFM)) {
+      dwc2->gintsts = GINTSTS_SOF;
+      dwc2->gintmsk |= GINTMSK_SOFM;
+    }
+  } else {
+    ret = edpt_xfer_kickoff(dwc2, ep_id);
+  }
+
+  dwc2->gahbcfg = gahbcfg;
+  return ret;
 }
 
 // Abort a queued transfer. Note: it can only abort transfer that has not been started
@@ -742,6 +762,8 @@ bool hcd_edpt_abort_xfer(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr) {
   TU_VERIFY(ep_id < CFG_TUH_DWC2_ENDPOINT_MAX);
 
   // hcd_int_disable(rhport);
+
+  _hcd_data.edpt[ep_id].uframe_countdown = 0; // CORRECCIÓN 2: anula también un envío que espera al SOF
 
   // Find enabled channeled and disable it, channel will be de-allocated in the interrupt handler
   const uint8_t ch_id = channel_find_enabled(dwc2, dev_addr, ep_num, ep_dir);

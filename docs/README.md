@@ -24,7 +24,7 @@ interese. Cada página tiene al pie una navegación para moverte.
 3. [**Leer el mando**](03-LEER-EL-MANDO.md) — USB Host, XInput y TinyUSB, y el
    parche que hubo que hacer para que compilara.
 4. [**Comunicación ESP-NOW**](04-COMUNICACION-ESP-NOW.md) — por qué gana al
-   Bluetooth y qué viaja en el paquete de 3 bytes.
+   Bluetooth y qué viaja en el paquete de 8 bytes.
 
 ### Lo que ocurre en medio
 5. [**Lógica de conducción**](05-LOGICA-DE-CONDUCCION.md) — zona muerta, mapeo de

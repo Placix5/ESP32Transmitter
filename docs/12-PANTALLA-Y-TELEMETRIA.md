@@ -35,7 +35,8 @@ Todo eso son tres `#define` al principio de [`main/main.c`](../main/main.c):
 
 > **Es opcional.** Si no conectas la pantalla, `ssd1306_init()` devuelve `false`,
 > avisa por el monitor serie y el resto del programa sigue funcionando
-> exactamente igual. El coche se conduce sin pantalla.
+> exactamente igual. El coche se conduce sin pantalla. Y si falla **en marcha** (un cable
+> flojo), el driver lo intenta una vez por segundo y la repinta entera cuando vuelve.
 
 ### Un driver propio, sin librerías de fuera
 
@@ -325,10 +326,9 @@ barras, que es lo honesto. Si hubiera copiado la tabla del móvil, la emisora
 marcaría "señal regular" con el coche en la mesa de al lado, y nadie se fiaría
 del icono.
 
-> **Una barra no es una emergencia.** En Long Range el receptor sigue
-> entendiendo paquetes hasta cerca de **−134 dBm**. Cuando el icono marca una
-> barra (−100 dBm) todavía te quedan más de 30 dB de margen, que es muchísimo. El
-> icono está calibrado para avisarte **con tiempo**, no para asustarte.
+> **Con una barra, vuelve.** Los umbrales del icono están puestos a ojo, no medidos en
+> el límite de alcance. Espressif solo indica que Long Range gana unos 4 dB sobre
+> 802.11b, así que no cuentes con un gran margen por debajo de −100 dBm.
 
 ### Qué esperar del PING (y su letra pequeña)
 

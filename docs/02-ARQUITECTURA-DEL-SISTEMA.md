@@ -41,7 +41,7 @@ girar.
    dentro de los topes que hayas fijado (ajustables a cada lado por separado y
    **en caliente**, sin recompilar).
 4. **Empaqueta el resultado** junto con el valor del motor, el modo actual y una
-   **marca de tiempo** en un paquetito de 7 bytes.
+   **marca de tiempo** en un paquetito de 8 bytes.
 5. **Lo dispara por ESP-NOW.** El paquete sale por la antena Wi-Fi del S3.
 6. **El C3 del coche lo recibe.** Saca los tres números del paquete.
 7. **El C3 genera dos señales PWM:** una le dice al servo "ponte a 108 grados" y
@@ -81,7 +81,7 @@ flowchart LR
     B -->|vibración| A
     B --> O[Pantalla OLED<br/>SSD1306 · I2C]
     B -->|LED RGB| L[Modo / config]
-    B ==>|"ESP-NOW · 50 Hz<br/>control (7 bytes)"| C[ESP32-C3<br/>RECEPTOR en el coche]
+    B ==>|"ESP-NOW · 50 Hz<br/>control (8 bytes)"| C[ESP32-C3<br/>RECEPTOR en el coche]
     C -.->|"ESP-NOW · ~5 Hz<br/>telemetría (5 bytes)"| B
     C -->|PWM| D[Servo dirección<br/>MG996R]
     C -->|PWM| E[Variador / ESC<br/>QuicRun 1060]

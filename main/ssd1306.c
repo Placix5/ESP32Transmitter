@@ -1,12 +1,17 @@
 #include "ssd1306.h"
 #include <string.h>
 #include "driver/i2c_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_log.h"
 
 static const char *TAG = "ssd1306";
 
 static i2c_master_dev_handle_t s_dev;
 static bool s_ready = false;
+// Un envío ha fallado en marcha: el panel pudo perder la configuración o el contenido.
+static bool s_fallo = false;
+static TickType_t s_tFallo;
 
 // Buffer de pantalla: 128 columnas x 8 páginas (cada byte = 8 píxeles verticales).
 static uint8_t s_buf[SSD1306_WIDTH * SSD1306_HEIGHT / 8];
@@ -228,6 +233,14 @@ void ssd1306_draw_string_inv(int x, int y, const char *s) {
 
 void ssd1306_flush(void) {
     if (!s_ready) return;
+    if (s_fallo) {
+        // Reintento una vez por segundo: reconfigurar el panel y repintarlo entero.
+        if (xTaskGetTickCount() - s_tFallo < pdMS_TO_TICKS(1000)) return;
+        s_tFallo = xTaskGetTickCount();
+        if (!ssd1306_cmd(init_seq, sizeof(init_seq))) return;
+        for (size_t i = 0; i < sizeof(s_buf); i++) s_shadow[i] = ~s_buf[i];   // todo "cambiado"
+        s_fallo = false;
+    }
     // Volcamos SOLO las páginas (franjas de 8 px) que han cambiado desde la última vez.
     // En telemetría suelen cambiar 1-2 líneas → ~128 bytes en vez de 1024: más fluido y
     // con mucha menos carga de I2C.
@@ -236,11 +249,14 @@ void ssd1306_flush(void) {
         if (memcmp(&s_buf[off], &s_shadow[off], SSD1306_WIDTH) == 0) continue;  // sin cambios
 
         uint8_t win[] = { 0x21, 0, SSD1306_WIDTH - 1, 0x22, (uint8_t)page, (uint8_t)page };
-        ssd1306_cmd(win, sizeof(win));
-
         s_out[0] = 0x40;
         memcpy(&s_out[1], &s_buf[off], SSD1306_WIDTH);
-        i2c_master_transmit(s_dev, s_out, 1 + SSD1306_WIDTH, 100);
+        if (!ssd1306_cmd(win, sizeof(win)) ||
+            i2c_master_transmit(s_dev, s_out, 1 + SSD1306_WIDTH, 100) != ESP_OK) {
+            s_fallo = true;
+            s_tFallo = xTaskGetTickCount();
+            return;
+        }
 
         memcpy(&s_shadow[off], &s_buf[off], SSD1306_WIDTH);
     }

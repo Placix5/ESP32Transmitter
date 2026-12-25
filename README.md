@@ -88,7 +88,7 @@ segundo** (50 Hz), a ritmo constante, así que se conduce sin lag perceptible.
   (*unicast*).
 - **Telemetría bidireccional**: el coche devuelve un eco de tiempo y su nivel de
   señal, y con eso la emisora calcula y muestra la latencia de ida y vuelta.
-- **Paquetes diminutos** por ESP-NOW (7 bytes de ida, 5 de vuelta): menos latencia
+- **Paquetes diminutos** por ESP-NOW (8 bytes de ida, 5 de vuelta): menos latencia
   y más fiabilidad.
 
 ---

@@ -16,11 +16,15 @@ La solución es darle al USB su propia tarea:
 ```c
 void tusb_host_task(void *arg) {
     while (1) {
-        tuh_task();      // atiende al USB
-        vTaskDelay(1);   // cede un momento el turno a los demás
+        tuh_task_ext(10, false);   // atiende al USB (espera 10 ms como mucho)
+        vTaskDelay(1);             // cede un momento el turno a los demás
     }
 }
 ```
+
+Ese límite de 10 ms importa. `tuh_task()` a secas se queda dormida **hasta el siguiente
+evento USB**, y con el mando quieto puede no haberlo: todo lo que se comprueba después
+en el bucle se quedaría parado.
 
 Y al arrancar, la lanzamos **clavada en el núcleo 0**, para que atienda el mando
 sin que le molesten otras tareas:
@@ -51,8 +55,8 @@ mantienes los dos botones quietos, deja de reportar… y un temporizador que sol
 revisara "cuando llega un reporte" nunca llegaría a cumplirse (por eso a veces el
 modo no cambiaba).
 
-La solución es revisar esos tiempos aquí, en `tusb_host_task`, que gira a cadencia
-fija en cada vuelta del bucle, pase lo que pase con el mando. El callback del mando
+La solución es revisar esos tiempos aquí, en `tusb_host_task`, que da una vuelta al
+menos cada ~20 ms, pase lo que pase con el mando. El callback del mando
 se limita a **anotar** el estado de los botones; quien decide "ya han pasado los
 2 segundos" es esta tarea.
 
@@ -91,13 +95,18 @@ void control_tx_task(void *arg) {
     const TickType_t periodo = pdMS_TO_TICKS(20);   // 20 ms = 50 Hz
     TickType_t ultimaHora = xTaskGetTickCount();
     while (1) {
-        MensajeRadio copia;
-        portENTER_CRITICAL(&txMux);
-        copia = estadoTx;                 // instantánea del estado compartido
-        portEXIT_CRITICAL(&txMux);
+        // el anterior ya ha salido (o se da por perdido tras 1 s)
+        if (!envioEnCurso || millis() - tEnvio > 1000) {
+            MensajeRadio copia;
+            portENTER_CRITICAL(&txMux);
+            copia = estadoTx;             // instantánea del estado compartido
+            portEXIT_CRITICAL(&txMux);
 
-        copia.t_ms = millis();            // sello de tiempo en el momento real de envío
-        esp_now_send(client_mac, (uint8_t *)&copia, sizeof(copia));
+            copia.angulo_centro = (uint8_t)anguloCentro;
+            copia.t_ms = tEnvio = millis();   // sello de tiempo en el momento real de envío
+            envioEnCurso = true;          // on_enviado() lo pone a false al terminar
+            if (esp_now_send(client_mac, (uint8_t *)&copia, sizeof(copia)) != ESP_OK) envioEnCurso = false;
+        }
 
         vTaskDelayUntil(&ultimaHora, periodo);
     }
@@ -156,7 +165,7 @@ Así queda la emisora una vez arrancada:
 
 | Tarea | Núcleo | Prioridad | Cadencia | De qué se encarga |
 |-------|--------|-----------|----------|-------------------|
-| `tusb_host_task` | 0 | 5 | cada tick | USB Host, callbacks del mando, temporizados, rumble, NVS, LED |
+| `tusb_host_task` | 0 | 5 | por evento, ~20 ms máx. | USB Host, callbacks del mando, temporizados, rumble, NVS, LED |
 | `control_tx_task` | 1 | 5 | 20 ms (50 Hz) | Enviar el estado al coche por ESP-NOW |
 | `oled_task` | 1 | 3 | 66 ms (~15 Hz) | Pintar la telemetría en la pantalla |
 | *(tarea de Wi-Fi de ESP-IDF)* | — | — | por evento | Ejecuta `on_telemetria` cuando llega un paquete del coche |
@@ -188,7 +197,7 @@ portEXIT_CRITICAL(&txMux);
 ```
 
 Entre ese "entrar" y "salir", nadie más puede tocar la variable. Como el trozo
-protegido es minúsculo (copiar 7 bytes), el candado se suelta enseguida y no frena
+protegido es minúsculo (copiar 8 bytes), el candado se suelta enseguida y no frena
 a nadie. Y `estadoTx` arranca en **NEUTRO**, así que mientras no haya mando enchufado
 el coche recibe "parado y recto", la base del failsafe que se explicó antes.
 

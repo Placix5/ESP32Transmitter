@@ -76,16 +76,32 @@ Ese flujo constante habilita una red de seguridad en la propia emisora. Si
 50 Hz. Resultado: el coche se detiene **al instante**, sin esperar a que salte
 ningún temporizador en el receptor.
 
+También pasa a neutro si una lectura del mando falla, en vez de repetir los datos viejos.
+
+> **Lo que esto no cubre:** que el mando siga **enchufado pero deje de mandar datos** con
+> el gas pisado. La emisora repetiría el último gas, porque ese silencio es idéntico al de
+> un gatillo quieto (con el gas sujeto se han medido silencios normales de más de un
+> segundo). Cortar por tiempo daría frenazos en plena recta, así que no se hace. Si te
+> pasa, desenchufa el mando o apaga la emisora.
+
+## Un solo envío en el aire
+
+Con el canal saturado, un paquete puede tardar más de 20 ms en salir. Si la emisora
+siguiera encolando, el coche recibiría **órdenes viejas** una detrás de otra. Por eso
+espera al aviso de ESP-NOW (`on_enviado`) antes de mandar el siguiente, que sale
+siempre con el estado más reciente. En un sitio con mucha interferencia bajarás de
+50 Hz, pero lo que llegue será actual.
+
 > El detalle de cómo conviven la tarea de envío a 50 Hz y la lectura del mando (dos
 > núcleos, un estado compartido y un candado) está en
 > [FreeRTOS y núcleos](07-FREERTOS-Y-NUCLEOS.md).
 
-## El paquete de ida: 7 bytes
+## El paquete de ida: 8 bytes
 
 Cuando mandas datos por radio muchas veces por segundo, cada byte cuenta. Cuanto
 más pequeño el mensaje, menos tarda en salir y menos probable es que se pierda o
 choque con otro. Por eso la orden que viaja al coche sigue siendo minúscula:
-**7 bytes**.
+**8 bytes**.
 
 En el código ([`main/main.c`](../main/main.c)) es esta estructura:
 
@@ -94,19 +110,21 @@ typedef struct __attribute__((packed)) MensajeRadio {
   uint8_t  modo_conduccion; // 0 = Eco, 1 = Normal, 2 = Sport
   uint8_t  pwm_motor;       // valor para el variador (0-180, siendo 90 el neutro)
   uint8_t  angulo_servo;    // ángulo de la dirección, en grados (topes ajustables)
+  uint8_t  angulo_centro;   // trim actual: a dónde van las ruedas en el failsafe del coche
   uint32_t t_ms;            // marca de tiempo del emisor (para medir la latencia)
 } MensajeRadio;
 ```
 
 Los tres primeros números son todo lo que necesita el coche para moverse: un byte
-cada uno. Los otros cuatro bytes son el **sello de tiempo**, y ahora vemos para
-qué sirven.
+cada uno. El cuarto es el **centro de la dirección**, para que el coche enderece las
+ruedas con tu trim aunque pierda la señal. Los otros cuatro bytes son el **sello de
+tiempo**, y ahora vemos para qué sirven.
 
 El `__attribute__((packed))` que ves ahí es importante: le dice al compilador que
 **no deje huecos** entre los campos. Los procesadores, por su cuenta, a veces dejan
-espacios en blanco entre datos para leer más rápido (aquí, típicamente, meterían un
-hueco antes del `uint32_t` para alinearlo). No lo queremos: el receptor tiene que
-recibir exactamente los mismos 7 bytes, en el mismo orden y sin huecos, para que
+espacios en blanco entre datos para leer más rápido (por ejemplo, antes de un
+`uint32_t`, para alinearlo). No lo queremos: el receptor tiene que
+recibir exactamente los mismos 8 bytes, en el mismo orden y sin huecos, para que
 los números coincidan a los dos lados de la radio.
 
 > ### ⚠️ Si cambias la estructura, flashea los DOS extremos
@@ -117,8 +135,8 @@ los números coincidan a los dos lados de la radio.
 > que emisora y receptor tienen que compartir **exactamente la misma
 > estructura**.
 >
-> Este paquete pasó de 3 a 7 bytes al añadir `t_ms`. Si flasheas solo la emisora,
-> el coche recibe paquetes de 7 bytes, espera 3, los tira todos... y **no se
+> Este paquete pasó de 7 a 8 bytes al añadir `angulo_centro`. Si flasheas solo la emisora,
+> el coche recibe paquetes de 8 bytes, espera 7, los tira todos... y **no se
 > mueve**, sin ningún mensaje de error. Parece una avería de radio y no lo es.
 >
 > Regla: cada vez que toques `MensajeRadio` o `Telemetria`, **flashea las dos

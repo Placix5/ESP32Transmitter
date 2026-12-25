@@ -14,5 +14,6 @@
     "--compile-commands-dir=c:\\Users\\placi\\ESP32Transmitter\\build"
   ],
   "idf.portWin": "COM8",
-  "idf.flashType": "UART"
+  "idf.flashType": "UART",
+  "idf.port": "COM11"
 }

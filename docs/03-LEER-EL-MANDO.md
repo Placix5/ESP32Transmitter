@@ -126,6 +126,19 @@ dentro de la cual corren los callbacks. Es decir: si pides una vibración desde 
 callback del reporte del mando, que corre **dentro** de `tuh_task()`, acabas
 llamando a `tuh_task()` desde dentro de `tuh_task()`.
 
+> **Corrección posterior.** Durante un tiempo di esta reentrada por la causa segura del
+> problema, y no llegué a demostrarlo. Al revisar el código apareció otra que explica
+> mejor la vibración pegada: `tuh_task()` **espera sin límite** al siguiente evento USB,
+> así que con el mando quieto el "apagar" no salía hasta que tocabas algo. Ahora la
+> tarea usa `tuh_task_ext(10, false)`, que espera 10 ms como mucho.
+>
+> Y había otra debajo, en el driver USB de TinyUSB 0.20.1 (`hcd_dwc2.c`): al enviar algo
+> desde la tarea no se bloqueaba la interrupción, que usa los mismos canales y registros.
+> Si coincidían, se podía perder la consulta periódica al mando, que dejaba de reportar
+> hasta reiniciar. TinyUSB lo corrigió después; aquí está aplicado a mano (busca
+> `CORRECCIÓN 2`). **Si actualizas TinyUSB, comprueba que lo lleva.** Las dos reglas del
+> final siguen siendo buena práctica.
+
 Eso se llama **reentrada**, y **la pila USB de TinyUSB no es reentrante**. Sus
 estructuras internas (colas, estado de los endpoints, la máquina de estados del
 control) dan por supuesto que solo hay una ejecución en marcha. Al reentrar, ese
@@ -187,6 +200,7 @@ solo se está sobreescribiendo un número.
 
 ```c
 static void servicio_rumble(void) {
+    if (!mandoConectado) return;                    // sin mando la dirección USB no es válida
     if (millis() - tUltimoRumble < 40) return;      // no saturamos el endpoint
     bool cambio   = (rumbleObjL != rumbleEnvL) || (rumbleObjR != rumbleEnvR);
     bool insistir = (rumbleObjL == 0 && rumbleObjR == 0 && reenviosOff > 0);

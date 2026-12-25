@@ -53,6 +53,7 @@ hueco) durante **un segundo y medio**, y luego vuelve la chuleta.
 | `GUARDADO` | Los valores están escritos en la memoria de la emisora. |
 | `POR DEFECTO` | Se han cargado los valores de fábrica (los `#define`). |
 | `DESHECHO` | Se ha vuelto a lo último que guardaste. |
+| `ERROR AL GUARDAR` | La memoria ha fallado: no se ha guardado nada. Vuelve a pulsar **A**. |
 
 ### La tabla de controles
 
@@ -115,15 +116,17 @@ programa, organizada como un almacén de **clave-valor**: guardas "centro = 85" 
 lo recuperas por su nombre. Sobrevive a apagones, a desenchufar la placa y a
 reflashear el programa (mientras no borres la partición).
 
-En el código son tres claves dentro de un *namespace* llamado `trim`:
+En el código es una sola clave dentro de un *namespace* llamado `trim`:
 
 | Namespace | Clave | Tipo | Contenido |
 |-----------|-------|------|-----------|
-| `trim` | `centro` | `int16` | `anguloCentro` |
-| `trim` | `min` | `int16` | `anguloMin` |
-| `trim` | `max` | `int16` | `anguloMax` |
+| `trim` | `angulos` | `uint32` | `anguloCentro`, `anguloMin` y `anguloMax`, un byte cada uno |
 
-Al arrancar, `cargar_trim()` intenta leer las tres. **Si están, se usan; si no
+Van juntos para que se guarden **los tres o ninguno**: si se corta la corriente a
+medias, no te quedas con el centro nuevo y los topes viejos. (Las versiones anteriores
+usaban tres claves, `centro`, `min` y `max`; si falta la nueva, se leen esas.)
+
+Al arrancar, `cargar_trim()` intenta leerla. **Si está, se usa; si no
 hay nada guardado, se quedan los `#define`.** Por eso un proyecto recién
 flasheado en una placa nueva arranca con los valores del código, y a partir de la
 primera vez que guardas, arranca con los tuyos.
