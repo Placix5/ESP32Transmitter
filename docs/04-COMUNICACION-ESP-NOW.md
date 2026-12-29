@@ -34,15 +34,16 @@ de Ethernet. Un mismo ESP32 tiene varias MAC derivadas de una base (Wi-Fi STA, W
 AP, Bluetooth, Ethernet), y si te equivocas de una, los paquetes salen "bien" pero
 no llegan a nadie.
 
-## Long Range y radio siempre despierta
+## Velocidad de la radio y radio siempre despierta
 
-Dos ajustes hacen el enlace mucho más resistente, y ambos se configuran al arrancar:
+Dos ajustes de la radio, ambos al arrancar:
 
-- **Long Range (`WIFI_PROTOCOL_LR`).** Es una modulación propia de Espressif, más
-  lenta en bits por segundo pero muchísimo más robusta: más alcance y más aguante
-  frente a interferencias y saturación del canal. **Cuidado:** tiene que estar
-  activada **en los dos extremos**. Si la emisora va en Long Range y el receptor no
-  (o al revés), dejan de comunicarse por completo.
+- **Modo Long Range (`WIFI_PROTOCOL_LR`), que aquí no hace lo que parece.** Durante
+  mucho tiempo creí que con esta línea los paquetes salían con la modulación de largo
+  alcance de Espressif. Al medirlo, no: **ESP-NOW sigue emitiendo a 1 Mbps**. Para usar
+  Long Range de verdad hay que pedirlo aparte, con `esp_now_set_peer_rate_config()`.
+  Se queda a 1 Mbps porque, en las pruebas de abajo, Long Range fue más lento. La línea sigue igual en
+  las dos placas; mezclarlas no está probado.
 - **Sin ahorro de energía (`WIFI_PS_NONE`).** Por defecto el Wi-Fi "se echa
   microsiestas" para gastar menos. Aquí no lo queremos: el enlace de control
   necesita el radio siempre despierto para responder al instante, así que
@@ -50,9 +51,35 @@ Dos ajustes hacen el enlace mucho más resistente, y ambos se configuran al arra
 
 > **Ojo con el canal Wi-Fi.** ESP-NOW solo funciona si emisora y receptor están en
 > el **mismo canal** de radio. Si algún día no se hablan aunque el código esté
-> bien, casi siempre es esto (o haberte equivocado de MAC, o tener el Long Range
-> solo en un lado). Fijar el canal a mano en las dos placas es una de las mejoras
+> bien, casi siempre es esto (o haberte equivocado de MAC). Fijar el canal a mano en las dos placas es una de las mejoras
 > pendientes.
+
+### ¿Cuánto molesta una WiFi saturada?
+
+Lo medí con las dos placas en la mesa y un móvil en el **mismo canal**, recibiendo unos
+95 Mbps. Tiempo medio por envío, con su confirmación:
+
+| Velocidad | En calma | Red saturada | Saturada y señal débil (−80 dBm) |
+|---|---|---|---|
+| **1 Mbps (la que se usa)** | 1,3 ms | 3,2 ms | 3,1 ms |
+| 6 Mbps | 0,8 ms | 2,8 ms | 2,7 ms |
+| Long Range 500 kbps | 3,2 ms | 4,9 ms | 6,1 ms |
+| Long Range 250 kbps | 4,4 ms | 6,2 ms | 6,3 ms |
+
+**No falló ningún envío.** Una red ocupada retrasa los paquetes, pero no los tira. Long
+Range tarda más porque cada paquete ocupa más tiempo el aire.
+
+El **motor** tampoco molestó: con las ruedas en el aire, dando gas y frenando en modo
+Normal, no falló ninguno de 4.800 envíos. Casi todos los fallos que sí vi salieron con
+el motor parado y buena señal, el mismo día que apareció un conector con mal contacto. No
+está demostrado que fuera eso, pero si te pasa, revisa los conectores antes que la WiFi.
+
+En la calle también se nota: en una zona con mucha WiFi donde antes el coche se desconectaba,
+con esta versión y los conectores nuevos va fluido y sin cortes. Como cambié las dos cosas a
+la vez, no sé cuánto se debe a cada una.
+
+> **Lo que esto no demuestra:** las medidas son con una sola red y las placas cerca. No he
+> medido el alcance máximo, ni muchas redes a la vez, ni el motor a fondo en Sport o con carga.
 
 ## Un flujo constante de 50 Hz (y por qué importa)
 
@@ -89,7 +116,8 @@ También pasa a neutro si una lectura del mando falla, en vez de repetir los dat
 Con el canal saturado, un paquete puede tardar más de 20 ms en salir. Si la emisora
 siguiera encolando, el coche recibiría **órdenes viejas** una detrás de otra. Por eso
 espera al aviso de ESP-NOW (`on_enviado`) antes de mandar el siguiente, que sale
-siempre con el estado más reciente. En un sitio con mucha interferencia bajarás de
+siempre con el estado más reciente. No es teoría: un envío que falla tarda unos 26 ms en
+darse por perdido, más que los 20 ms que separan una orden de otra. En un sitio con mucha interferencia bajarás de
 50 Hz, pero lo que llegue será actual.
 
 > El detalle de cómo conviven la tarea de envío a 50 Hz y la lectura del mando (dos

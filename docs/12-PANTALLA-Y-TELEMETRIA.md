@@ -309,17 +309,12 @@ Lo interesante son los umbrales, en `rssi_a_barras()`:
 
 Si has visto tablas de RSSI para Wi-Fi normal, estos números te van a chocar:
 ahí lo típico es considerar "excelente" por encima de −50 dBm y "malo" a partir
-de −70. Aquí −70 es la **cobertura llena**. No es un error, y el motivo es
-doble:
-
-1. **El RSSI de un ESP32 se estanca por arriba.** Con el coche a un metro de la
-   emisora no marca −25 dBm como marcaría un router: se queda plantado sobre
-   **−50 / −65 dBm** y de ahí no baja. Culpa del campo cercano y, sobre todo, de
-   que la antena es una pista de cobre en la PCB, no una antena decente. Baja de
-   verdad **al alejarte**, que es cuando importa.
-2. **En Long Range sale todavía más bajo.** La modulación LR reparte la energía
-   de otra forma, así que las cifras salen algo más pesimistas que en Wi-Fi
-   normal.
+de −70. Aquí −70 es la **cobertura llena**. No es un error:
+**el RSSI de un ESP32 se estanca por arriba.** Con el coche a un metro de la
+emisora no marca −25 dBm como marcaría un router: se queda plantado sobre
+**−50 / −65 dBm** y de ahí no baja. Culpa del campo cercano y, sobre todo, de
+que la antena es una pista de cobre en la PCB, no una antena decente. Baja de
+verdad **al alejarte**, que es cuando importa.
 
 Con esos umbrales, **−62 dBm es un enlace excelente** y sale con las cuatro
 barras, que es lo honesto. Si hubiera copiado la tabla del móvil, la emisora
@@ -327,8 +322,7 @@ marcaría "señal regular" con el coche en la mesa de al lado, y nadie se fiarí
 del icono.
 
 > **Con una barra, vuelve.** Los umbrales del icono están puestos a ojo, no medidos en
-> el límite de alcance. Espressif solo indica que Long Range gana unos 4 dB sobre
-> 802.11b, así que no cuentes con un gran margen por debajo de −100 dBm.
+> el límite de alcance, así que no cuentes con un gran margen por debajo de −100 dBm.
 
 ### Qué esperar del PING (y su letra pequeña)
 

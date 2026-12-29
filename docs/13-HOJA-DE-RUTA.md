@@ -14,16 +14,15 @@ Para que se note el progreso, dejo aquí lo que ya está hecho:
 - ✅ **Envío a ritmo fijo (50 Hz).** Ya no se manda "por cada reporte del mando",
   sino un flujo constante que permite al receptor detectar de verdad la pérdida de
   señal. Ver [FreeRTOS y núcleos](07-FREERTOS-Y-NUCLEOS.md).
-- ✅ **Enlace unicast + Long Range.** Se dejó el broadcast: ahora la emisora habla
-  directamente a la MAC del coche, con Long Range y sin ahorro de energía para más
-  alcance y menos latencia.
+- ✅ **Enlace unicast.** Se dejó el broadcast: ahora la emisora habla directamente a la
+  MAC del coche, sin ahorro de energía para tener menos latencia.
 - ✅ **El receptor tiene su propio repo** (`ESP32Receiver`), como proyecto ESP-IDF
   nativo.
 
 ## Lo que todavía no está bien (y me consta)
 
 - **No hay cifrado.** El enlace ya es *unicast* (dirigido a la MAC del coche), pero
-  va sin cifrar: cualquiera en el mismo canal y con Long Range podría escuchar o
+  va sin cifrar: cualquiera en el mismo canal podría escuchar o
   suplantar. (El coche se queda con la primera emisora que oye al encenderse, lo que
   evita confusiones pero no a quien falsifique la MAC.) Lo suyo sería activar el cifrado de ESP-NOW. Ver
   [Comunicación ESP-NOW](04-COMUNICACION-ESP-NOW.md).
@@ -32,15 +31,12 @@ Para que se note el progreso, dejo aquí lo que ya está hecho:
 - **No se comprueban los errores de arranque.** Si el LED o la radio fallan al
   iniciarse, el programa sigue como si nada. Habría que abortar con un mensaje
   claro.
-- **Sin telemetría.** Estaría bien que el coche devolviera datos (batería, señal)
-  para verlos en la emisora.
+- **La telemetría no incluye la batería del coche.** Ya devuelve la señal y la latencia.
 
 ## Ideas para más adelante
 
 Son cosas que me rondan, sin prisa:
 
-- Una pequeña pantalla en la emisora para ver el modo y el estado sin depender del
-  LED.
 - Soporte para más de un mando o más de un coche a la vez.
 - Ajustar la curva de aceleración (que no sea lineal, para más control en lo bajo).
 - Una carcasa impresa en 3D para la emisora.

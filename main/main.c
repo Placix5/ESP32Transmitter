@@ -805,8 +805,8 @@ void app_main(void) {
     // Sin power save: el enlace de control necesita el radio siempre despierto (menos latencia).
     esp_wifi_set_ps(WIFI_PS_NONE);
 
-    // LONG RANGE: modulación propietaria de Espressif, mucho más robusta y con más alcance.
-    // ¡CUIDADO! El receptor DEBE tener EXACTAMENTE esto mismo o dejan de comunicarse por completo.
+    // Activa el modo Long Range, pero ESP-NOW sigue emitiendo a 1 Mbps (medido): para usar las
+    // velocidades LR haría falta esp_now_set_peer_rate_config(). Igual en las dos placas.
     esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_LR);
 
     esp_now_init();

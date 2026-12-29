@@ -83,9 +83,8 @@ segundo** (50 Hz), a ritmo constante, así que se conduce sin lag perceptible.
 - **Failsafe en la emisora**: si desenchufas el mando, la emisora pasa a NEUTRO al
   instante (motor parado, ruedas rectas) y lo sigue enviando, así que el coche se
   detiene en el acto.
-- **Enlace robusto y de largo alcance**: ESP-NOW en modo **Long Range** y sin
-  ahorro de energía (menos latencia), apuntado directamente a la MAC del coche
-  (*unicast*).
+- **Enlace robusto**: ESP-NOW sin ahorro de energía (menos latencia), apuntado
+  directamente a la MAC del coche (*unicast*).
 - **Telemetría bidireccional**: el coche devuelve un eco de tiempo y su nivel de
   señal, y con eso la emisora calcula y muestra la latencia de ida y vuelta.
 - **Paquetes diminutos** por ESP-NOW (8 bytes de ida, 5 de vuelta): menos latencia

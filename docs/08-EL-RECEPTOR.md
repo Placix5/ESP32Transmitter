@@ -36,9 +36,8 @@ sencillo** que la emisora. Su vida entera cabe en cinco pasos:
 > Entre los dos tapan los dos agujeros.
 
 > **Un apunte sobre el enlace.** Para que el receptor y la emisora se hablen, el C3
-> tiene que estar configurado **exactamente igual** en la parte de radio: mismo
-> **Long Range** (`WIFI_PROTOCOL_LR`) y en el mismo canal. Si solo un lado usa Long
-> Range, no se comunican. Los detalles están en
+> tiene que estar configurado igual en la parte de radio, y sobre todo **en el mismo
+> canal**. Los detalles están en
 > [Comunicación ESP-NOW](04-COMUNICACION-ESP-NOW.md).
 
 > ### ⚠️ Las estructuras tienen que ser gemelas
